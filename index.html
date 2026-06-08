@@ -484,6 +484,31 @@ body{
   </div>
 </div>
 
+<!-- MODAL EDIT MURID OLEH PELATIH -->
+<div class="modal-overlay" id="modalTrainerEditStudent">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <h2>✏️ Edit Data Murid</h2>
+    <div style="background:#d1fae5;border-radius:10px;padding:10px 12px;font-size:12px;color:#065f46;margin-bottom:14px">
+      Anda hanya bisa mengubah nama, umur, nama orang tua, dan kontak orang tua.
+    </div>
+    <input type="hidden" id="tesStudentId">
+    <div class="form-group"><label class="form-label">Nama Lengkap *</label>
+      <input class="form-input" id="tesName" placeholder="Nama lengkap murid"></div>
+    <div class="form-group"><label class="form-label">Umur</label>
+      <input class="form-input" id="tesAge" type="number" placeholder="Umur (tahun)" min="1" max="99"></div>
+    <div class="form-group"><label class="form-label">Nama Orang Tua</label>
+      <input class="form-input" id="tesParent" placeholder="Nama ayah/ibu"></div>
+    <div class="form-group"><label class="form-label">No. Telepon / WA Orang Tua</label>
+      <input class="form-input" id="tesParentContact" placeholder="08xx-xxxx-xxxx" type="tel"></div>
+    <div id="tesResult" style="font-size:12px;margin-bottom:8px"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeModal('modalTrainerEditStudent')">Batal</button>
+      <button class="btn btn-primary" onclick="saveTrainerEditStudent()">💾 Simpan</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL EDIT KETERANGAN PELATIH (self) -->
 <div class="modal-overlay" id="modalTrainerSelf">
   <div class="modal">
@@ -858,11 +883,18 @@ function renderTrainers(){
       '<button class="btn btn-primary" style="width:100%" onclick="saveTrainerInline()">💾 Simpan Perubahan</button>'+
       '<hr class="divider" style="margin-top:14px">'+
       '<div style="font-family:Nunito,sans-serif;font-weight:800;font-size:13px;color:#005f50;margin-bottom:8px">👥 Murid Saya ('+muridSaya.length+')</div>'+
-      (muridSaya.length?muridSaya.map(s=>'<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(0,149,120,.08)">'+
-        '<div style="width:7px;height:7px;border-radius:50%;background:#95c11f;flex-shrink:0"></div>'+
-        '<div style="flex:1;font-size:13px;font-weight:600;color:#0d2137">'+s.name+'</div>'+
-        '<div style="font-size:11px;color:#4a7a6a">'+s.age+' th</div>'+
-        '</div>').join(''):'<div style="font-size:12px;color:#9ca3af;font-style:italic;padding:6px 0">Belum ada murid aktif.</div>')+
+      (muridSaya.length?muridSaya.map(s=>{
+        let sc=null;try{sc=s.schedule?JSON.parse(s.schedule):null;}catch(e){}
+        return '<div style="border:1px solid rgba(0,149,120,.15);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:rgba(255,255,255,.7)">'+
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">'+
+          '<div style="width:32px;height:32px;border-radius:50%;background:'+getStudentColor(s.id)+';display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0">'+s.name[0]+'</div>'+
+          '<div style="flex:1"><div style="font-size:13px;font-weight:700;color:#0d2137">'+s.name+'</div>'+
+          '<div style="font-size:11px;color:#4a7a6a">'+s.age+' th · '+(s.pool||'-')+'</div></div>'+
+          '<button class="btn btn-warning btn-sm" onclick="openTrainerEditStudent('+s.id+')">✏️ Edit</button>'+
+          '</div>'+
+          (sc&&sc.length?'<div style="display:flex;flex-wrap:wrap;gap:3px">'+sc.map(d=>'<span style="background:#d1fae5;color:#065f46;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:700">'+d.day+' '+d.time+'</span>').join('')+'</div>':'')+
+          '</div>';
+      }).join(''):'<div style="font-size:12px;color:#9ca3af;font-style:italic;padding:6px 0">Belum ada murid aktif.</div>')+
       '</div>';
     return;
   }
@@ -1237,6 +1269,53 @@ async function saveStudent(){
     saveLocal();
   }
   renderStudents();renderDashboard();
+}
+
+function openTrainerEditStudent(id){
+  const s=getS(id);if(!s)return;
+  // Pastikan murid ini memang milik pelatih yang login
+  if(s.trainer!==currentTrainerId){alert('Anda tidak bisa mengedit murid pelatih lain.');return;}
+  document.getElementById('tesStudentId').value=id;
+  document.getElementById('tesName').value=s.name||'';
+  document.getElementById('tesAge').value=s.age||'';
+  document.getElementById('tesParent').value=s.parent||'';
+  document.getElementById('tesParentContact').value=s.parentContact||'';
+  document.getElementById('tesResult').textContent='';
+  openModal('modalTrainerEditStudent');
+}
+
+async function saveTrainerEditStudent(){
+  const id=parseInt(document.getElementById('tesStudentId').value);
+  const name=document.getElementById('tesName').value.trim();
+  const age=parseInt(document.getElementById('tesAge').value)||0;
+  const parent=document.getElementById('tesParent').value.trim();
+  const parentContact=document.getElementById('tesParentContact').value.trim();
+  const el=document.getElementById('tesResult');
+  if(!name){el.textContent='❌ Nama tidak boleh kosong';el.style.color='#b91c1c';return;}
+  el.textContent='⏳ Menyimpan...';el.style.color='#4a7a6a';
+  const idx=state.students.findIndex(s=>s.id===id);
+  if(idx<0)return;
+  if(isOnline){
+    try{
+      setSyncStatus('syncing');
+      await sb.patch('students',id,{name,age,parent,parent_contact:parentContact});
+      state.students[idx].name=name;
+      state.students[idx].age=age;
+      state.students[idx].parent=parent;
+      state.students[idx].parentContact=parentContact;
+      setSyncStatus('online');
+      closeModal('modalTrainerEditStudent');
+      renderTrainers();
+    }catch(e){el.textContent='❌ Gagal: '+e.message;el.style.color='#b91c1c';}
+  } else {
+    state.students[idx].name=name;
+    state.students[idx].age=age;
+    state.students[idx].parent=parent;
+    state.students[idx].parentContact=parentContact;
+    saveLocal();
+    closeModal('modalTrainerEditStudent');
+    renderTrainers();
+  }
 }
 
 function openTrainerSelfEdit(){
